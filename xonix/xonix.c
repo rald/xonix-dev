@@ -57,6 +57,11 @@ static unsigned char stack_x[GRID_CELLS];
 static unsigned char stack_y[GRID_CELLS];
 static int flood_sp;
 
+static void put_char_xy(int x, int y, char ch) {
+    gotoxy(x, y);
+    putch(ch);
+}
+
 static char cell_glyph(CellType cell) {
     switch (cell) {
         case CELL_CLAIMED:
@@ -90,7 +95,6 @@ static void update_claimed_pct(GameState *state) {
         }
     }
 
-    /* Use unsigned long so claimed * 100 never overflows 16-bit int on cc65. */
     state->claimed_pct = (unsigned char)(((unsigned long)claimed * 100UL) / GRID_CELLS);
     if (state->claimed_pct >= WIN_PCT) {
         state->stage_cleared = true;
@@ -131,7 +135,7 @@ static void draw_enemies(const GameState *state) {
     int i;
 
     for (i = 0; i < MAX_ENEMIES; ++i) {
-        cputcxy(state->enemies[i].x, state->enemies[i].y, ENEMY_GLYPH);
+        put_char_xy(state->enemies[i].x, state->enemies[i].y, ENEMY_GLYPH);
     }
 }
 
@@ -140,11 +144,11 @@ static void draw_grid(const GameState *state) {
 
     for (y = 0; y < GRID_HEIGHT; ++y) {
         for (x = 0; x < GRID_WIDTH; ++x) {
-            cputcxy(x, y, cell_glyph(grid[y][x]));
+            put_char_xy(x, y, cell_glyph(grid[y][x]));
         }
     }
     draw_enemies(state);
-    cputcxy(state->player.x, state->player.y, PLAYER_GLYPH);
+    put_char_xy(state->player.x, state->player.y, PLAYER_GLYPH);
 }
 
 static void draw_hud(const GameState *state) {
@@ -282,7 +286,7 @@ static void handle_input(GameState *state) {
         return;
     }
 
-    k = cgetc();
+    k = getch();
     if (k == 'q' || k == 'Q') {
         state->quit = true;
         return;
@@ -297,15 +301,19 @@ static void handle_input(GameState *state) {
 
     switch (k) {
         case 'w':
+        case 'W':
             set_direction(state, 0, -1);
             break;
         case 's':
+        case 'S':
             set_direction(state, 0, 1);
             break;
         case 'a':
+        case 'A':
             set_direction(state, -1, 0);
             break;
         case 'd':
+        case 'D':
             set_direction(state, 1, 0);
             break;
         default:
@@ -314,7 +322,6 @@ static void handle_input(GameState *state) {
 }
 
 static void init_game(GameState *state) {
-    cursor(0);
     start_round(state);
 }
 
@@ -348,9 +355,9 @@ static bool step_player(GameState *state) {
 
     if (p->drawing_trail) {
         grid[p->y][p->x] = CELL_TRAIL;
-        cputcxy(p->x, p->y, cell_glyph(CELL_TRAIL));
+        put_char_xy(p->x, p->y, cell_glyph(CELL_TRAIL));
     } else {
-        cputcxy(p->x, p->y, cell_glyph(grid[p->y][p->x]));
+        put_char_xy(p->x, p->y, cell_glyph(grid[p->y][p->x]));
     }
 
     p->x = next_x;
@@ -364,7 +371,7 @@ static bool step_player(GameState *state) {
     }
 
     if (!is_round_over(state)) {
-        cputcxy(p->x, p->y, PLAYER_GLYPH);
+        put_char_xy(p->x, p->y, PLAYER_GLYPH);
     }
     return true;
 }
@@ -384,7 +391,7 @@ static void step_enemies(GameState *state) {
 
     for (i = 0; i < MAX_ENEMIES; ++i) {
         e = &state->enemies[i];
-        cputcxy(e->x, e->y, cell_glyph(grid[e->y][e->x]));
+        put_char_xy(e->x, e->y, cell_glyph(grid[e->y][e->x]));
 
         nx = e->x + e->vx;
         if (enemy_blocked_at(nx, e->y)) {
@@ -409,7 +416,7 @@ static void step_enemies(GameState *state) {
             state->game_over = true;
         }
 
-        cputcxy(e->x, e->y, ENEMY_GLYPH);
+        put_char_xy(e->x, e->y, ENEMY_GLYPH);
     }
 }
 
@@ -440,7 +447,6 @@ static void update_game(GameState *state) {
 
 static void shutdown_game(void) {
     clrscr();
-    cursor(1);
 }
 
 int main(void) {
