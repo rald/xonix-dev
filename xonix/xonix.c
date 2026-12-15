@@ -14,6 +14,7 @@
 #define STEP_DELAY       (CLOCKS_PER_SEC / 10)
 #define ENEMY_STEP_DELAY (STEP_DELAY * 2)
 #define MAX_ENEMIES      4
+#define WIN_PCT          75U
 #define PLAYER_GLYPH     'X'
 #define ENEMY_GLYPH      'O'
 
@@ -42,6 +43,7 @@ typedef struct {
 typedef struct {
     bool quit;
     bool game_over;
+    bool stage_cleared;
     clock_t last_step;
     clock_t last_enemy_step;
     unsigned char claimed_pct;
@@ -72,6 +74,10 @@ static bool is_safe_cell(CellType cell) {
     return cell == CELL_CLAIMED;
 }
 
+static bool is_round_over(const GameState *state) {
+    return state->game_over || state->stage_cleared;
+}
+
 static void update_claimed_pct(GameState *state) {
     int x, y;
     unsigned int claimed = 0;
@@ -84,7 +90,11 @@ static void update_claimed_pct(GameState *state) {
         }
     }
 
-    state->claimed_pct = (unsigned char)((claimed * 100U) / GRID_CELLS);
+    /* Use unsigned long so claimed * 100 never overflows 16-bit int on cc65. */
+    state->claimed_pct = (unsigned char)(((unsigned long)claimed * 100UL) / GRID_CELLS);
+    if (state->claimed_pct >= WIN_PCT) {
+        state->stage_cleared = true;
+    }
 }
 
 static void init_grid(void) {
@@ -139,10 +149,12 @@ static void draw_grid(const GameState *state) {
 
 static void draw_hud(const GameState *state) {
     gotoxy(0, HUD_Y);
-    if (state->game_over) {
-        printf("GAME OVER %3u%%", (unsigned int)state->claimed_pct);
+    if (state->stage_cleared) {
+        printf("CLEAR %3u%% R:AGAIN Q:QUIT  ", (unsigned int)state->claimed_pct);
+    } else if (state->game_over) {
+        printf("DEAD  %3u%% R:AGAIN Q:QUIT  ", (unsigned int)state->claimed_pct);
     } else {
-        printf("POS %02d:%02d %3u%%",
+        printf("POS %02d:%02d %3u%%             ",
                state->player.x,
                state->player.y,
                (unsigned int)state->claimed_pct);
@@ -243,6 +255,26 @@ static void set_direction(GameState *state, int vx, int vy) {
     p->vy = vy;
 }
 
+static void start_round(GameState *state) {
+    state->quit = false;
+    state->game_over = false;
+    state->stage_cleared = false;
+    state->last_step = clock();
+    state->last_enemy_step = state->last_step;
+    state->player.x = PLAYFIELD_MIN_X;
+    state->player.y = PLAYFIELD_MIN_Y;
+    state->player.vx = 0;
+    state->player.vy = 0;
+    state->player.drawing_trail = false;
+
+    clrscr();
+    init_grid();
+    init_enemies(state);
+    update_claimed_pct(state);
+    draw_grid(state);
+    draw_hud(state);
+}
+
 static void handle_input(GameState *state) {
     int k;
 
@@ -251,10 +283,19 @@ static void handle_input(GameState *state) {
     }
 
     k = cgetc();
+    if (k == 'q' || k == 'Q') {
+        state->quit = true;
+        return;
+    }
+
+    if (is_round_over(state)) {
+        if (k == 'r' || k == 'R') {
+            start_round(state);
+        }
+        return;
+    }
+
     switch (k) {
-        case 'q':
-            state->quit = true;
-            break;
         case 'w':
             set_direction(state, 0, -1);
             break;
@@ -273,23 +314,8 @@ static void handle_input(GameState *state) {
 }
 
 static void init_game(GameState *state) {
-    state->quit = false;
-    state->game_over = false;
-    state->last_step = clock();
-    state->last_enemy_step = state->last_step;
-    state->player.x = PLAYFIELD_MIN_X;
-    state->player.y = PLAYFIELD_MIN_Y;
-    state->player.vx = 0;
-    state->player.vy = 0;
-    state->player.drawing_trail = false;
-
     cursor(0);
-    clrscr();
-    init_grid();
-    init_enemies(state);
-    update_claimed_pct(state);
-    draw_grid(state);
-    draw_hud(state);
+    start_round(state);
 }
 
 static bool step_player(GameState *state) {
@@ -337,7 +363,9 @@ static bool step_player(GameState *state) {
         capture_territory(state);
     }
 
-    cputcxy(p->x, p->y, PLAYER_GLYPH);
+    if (!is_round_over(state)) {
+        cputcxy(p->x, p->y, PLAYER_GLYPH);
+    }
     return true;
 }
 
@@ -390,7 +418,7 @@ static void update_game(GameState *state) {
     bool moved = false;
     bool enemy_moved = false;
 
-    if (state->game_over) {
+    if (is_round_over(state)) {
         return;
     }
 
@@ -399,13 +427,13 @@ static void update_game(GameState *state) {
         moved = step_player(state);
     }
 
-    if (!state->game_over && (now - state->last_enemy_step >= ENEMY_STEP_DELAY)) {
+    if (!is_round_over(state) && (now - state->last_enemy_step >= ENEMY_STEP_DELAY)) {
         state->last_enemy_step = now;
         step_enemies(state);
         enemy_moved = true;
     }
 
-    if (moved || enemy_moved || state->game_over) {
+    if (moved || enemy_moved || is_round_over(state)) {
         draw_hud(state);
     }
 }
