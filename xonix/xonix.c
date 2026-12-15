@@ -3,18 +3,19 @@
 #include <conio.h>
 #include <time.h>
 
-#define GRID_WIDTH      40
-#define GRID_HEIGHT     23
-#define GRID_CELLS      (GRID_WIDTH * GRID_HEIGHT)
-#define PLAYFIELD_MIN_X 0
-#define PLAYFIELD_MAX_X (GRID_WIDTH - 1)
-#define PLAYFIELD_MIN_Y 0
-#define PLAYFIELD_MAX_Y (GRID_HEIGHT - 1)
-#define HUD_Y           23
-#define STEP_DELAY      (CLOCKS_PER_SEC / 10)
-#define MAX_ENEMIES     4
-#define PLAYER_GLYPH    'X'
-#define ENEMY_GLYPH     'O'
+#define GRID_WIDTH       40
+#define GRID_HEIGHT      23
+#define GRID_CELLS       (GRID_WIDTH * GRID_HEIGHT)
+#define PLAYFIELD_MIN_X  0
+#define PLAYFIELD_MAX_X  (GRID_WIDTH - 1)
+#define PLAYFIELD_MIN_Y  0
+#define PLAYFIELD_MAX_Y  (GRID_HEIGHT - 1)
+#define HUD_Y            23
+#define STEP_DELAY       (CLOCKS_PER_SEC / 10)
+#define ENEMY_STEP_DELAY (STEP_DELAY * 2)
+#define MAX_ENEMIES      4
+#define PLAYER_GLYPH     'X'
+#define ENEMY_GLYPH      'O'
 
 typedef enum {
     CELL_OPEN = 0,
@@ -42,6 +43,7 @@ typedef struct {
     bool quit;
     bool game_over;
     clock_t last_step;
+    clock_t last_enemy_step;
     unsigned char claimed_pct;
     Player player;
     Enemy enemies[MAX_ENEMIES];
@@ -274,6 +276,7 @@ static void init_game(GameState *state) {
     state->quit = false;
     state->game_over = false;
     state->last_step = clock();
+    state->last_enemy_step = state->last_step;
     state->player.x = PLAYFIELD_MIN_X;
     state->player.y = PLAYFIELD_MIN_Y;
     state->player.vx = 0;
@@ -384,22 +387,25 @@ static void step_enemies(GameState *state) {
 
 static void update_game(GameState *state) {
     clock_t now = clock();
-    bool moved;
+    bool moved = false;
+    bool enemy_moved = false;
 
     if (state->game_over) {
         return;
     }
 
-    if (now - state->last_step < STEP_DELAY) {
-        return;
+    if (now - state->last_step >= STEP_DELAY) {
+        state->last_step = now;
+        moved = step_player(state);
     }
 
-    state->last_step = now;
-    moved = step_player(state);
-    if (!state->game_over) {
+    if (!state->game_over && (now - state->last_enemy_step >= ENEMY_STEP_DELAY)) {
+        state->last_enemy_step = now;
         step_enemies(state);
+        enemy_moved = true;
     }
-    if (moved || state->game_over) {
+
+    if (moved || enemy_moved || state->game_over) {
         draw_hud(state);
     }
 }
